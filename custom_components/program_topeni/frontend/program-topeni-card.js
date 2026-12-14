@@ -34,6 +34,10 @@ const toMin = (s) => +s.slice(0, 2) * 60 + +s.slice(3, 5);
 const toTime = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const pad = (n) => String(n).padStart(2, "0");
 const dayKey = (d) => DAYS[(d.getDay() + 6) % 7];
+const validTime = (s) => typeof s === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+// Seřazená kopie programu; neplatné (rozepsané) časy na konec.
+const sortProgram = (p) =>
+  [...p].sort((a, b) => (validTime(a.time) ? toMin(a.time) : 1e9) - (validTime(b.time) ? toMin(b.time) : 1e9));
 
 function tempColor(t) {
   if (t <= 16) return "#a9c8ec";
@@ -246,9 +250,16 @@ class ProgramTopeniCard extends HTMLElement {
     this._dirty = true;
   }
 
+  // Kontrola celého konceptu – jen při uložení (a pak průběžně, dokud chyby nezmizí).
   _errors() {
     const errors = [];
-    const check = (name, p) => {
+    const check = (name, program) => {
+      if (program.some((t) => !validTime(t.time))) {
+        errors.push(`${name}: vyplňte všechny časy celé (HH:MM)`);
+        return;
+      }
+      const p = sortProgram(program);
+      if (p[0].time !== "00:00") errors.push(`${name}: první přechod musí být v 00:00`);
       const times = p.map((t) => t.time);
       if (new Set(times).size !== times.length) errors.push(`${name}: dva přechody ve stejný čas`);
     };
@@ -293,11 +304,11 @@ class ProgramTopeniCard extends HTMLElement {
       ${this._renderHead()}
       <div id="status">${this._statusHtml()}</div>
       ${this._renderModes()}
-      ${this._renderTimeline()}
+      <div id="tl">${this._renderTimeline()}</div>
       ${this._draft.mode === "templates" ? this._renderCalendar() : ""}
       ${this._sel ? this._renderEditor() : ""}
       ${this._renderVacation()}
-      ${this._renderSave()}
+      <div id="save" style="display:flex;flex-direction:column;gap:8px">${this._renderSave()}</div>
     </div></ha-card>`;
   }
 
@@ -356,7 +367,8 @@ class ProgramTopeniCard extends HTMLElement {
     const lblWidth = week ? 26 : 96;
     const rows = this._keys()
       .map((key) => {
-        const p = this._program(key);
+        // Osa kreslí seřazený program bez rozepsaných časů; editor drží pořadí, v jakém se píše.
+        const p = sortProgram(this._program(key)).filter((t) => validTime(t.time));
         const segs = p
           .map((t, i) => {
             const a = toMin(t.time);
@@ -483,14 +495,22 @@ class ProgramTopeniCard extends HTMLElement {
   }
 
   _renderSave() {
-    const errors = this._errors();
+    const errors = this._showErrors ? this._errors() : [];
     return `${errors.map((e) => `<div class="err">${esc(e)}</div>`).join("")}
       ${this._error ? `<div class="err">${esc(this._error)}</div>` : ""}
       <div class="btns end">
         ${this._dirty ? '<span class="dirty">Neuložené změny</span>' : ""}
         <button class="btn" data-action="discard" ${this._dirty ? "" : "disabled"}>Zahodit změny</button>
-        <button class="btn primary" data-action="save" ${this._dirty && !errors.length && !this._busy ? "" : "disabled"}>Uložit program</button>
+        <button class="btn primary" data-action="save" ${this._dirty && !this._busy ? "" : "disabled"}>Uložit program</button>
       </div>`;
+  }
+
+  // Překreslí osu a tlačítka uložení, editor nechá být (ať se v něm dá dál psát).
+  _renderLive() {
+    const tl = this.shadowRoot.getElementById("tl");
+    const save = this.shadowRoot.getElementById("save");
+    if (tl) tl.innerHTML = this._renderTimeline();
+    if (save) save.innerHTML = this._renderSave();
   }
 
   // ------------------------------------------------------------ události
@@ -540,6 +560,7 @@ class ProgramTopeniCard extends HTMLElement {
         this._draft = this._pickPrograms(this._schedule);
         this._dirty = false;
         this._error = "";
+        this._showErrors = false;
         break;
       case "save":
         this._save();
@@ -571,14 +592,12 @@ class ProgramTopeniCard extends HTMLElement {
     const field = el.dataset.field;
     if (!field) return;
     if (field === "time") {
+      // Jen uložit hodnotu na její místo. Žádné řazení ani kontrola – to až při uložení.
       const p = clone(this._program(this._sel));
-      if (!/^\d\d:\d\d$/.test(el.value)) {
-        this._render(); // prázdná nebo neúplná hodnota – vrátit původní
-        return;
-      }
       p[Number(el.dataset.i)].time = el.value;
-      p.sort((a, b) => toMin(a.time) - toMin(b.time));
       this._setProgram(this._sel, p);
+      this._renderLive();
+      return;
     } else if (field === "vac-type") {
       this._vac.type = el.value;
     } else if (field === "vac-start") {
@@ -596,7 +615,8 @@ class ProgramTopeniCard extends HTMLElement {
   // ------------------------------------------------------------ úpravy programu
 
   _withNewTransition(program) {
-    const p = clone(program);
+    if (program.some((t) => !validTime(t.time))) return clone(program); // nejdřív dopsat rozepsaný čas
+    const p = sortProgram(program);
     // Nový přechod doprostřed nejdelšího úseku, zaokrouhleno na čtvrthodinu.
     let best = 0, bestLen = -1;
     p.forEach((t, i) => {
@@ -624,12 +644,21 @@ class ProgramTopeniCard extends HTMLElement {
   }
 
   async _save() {
-    this._busy = true;
     this._error = "";
+    this._showErrors = true;
+    if (this._errors().length) {
+      this._render();
+      return;
+    }
+    // Teprve teď se přechody seřadí podle času.
+    DAYS.forEach((d) => (this._draft.week[d] = sortProgram(this._draft.week[d])));
+    Object.keys(TPL_NAME).forEach((t) => (this._draft.templates[t] = sortProgram(this._draft.templates[t])));
+    this._busy = true;
     this._render();
     try {
       await this._hass.callService("program_topeni", "set_schedule", clone(this._draft));
       this._dirty = false;
+      this._showErrors = false;
     } catch (err) {
       this._error = `Uložení se nepovedlo: ${err.message || err}`;
     }
