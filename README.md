@@ -42,8 +42,10 @@ Termostat jde později změnit v nastavení integrace (Konfigurovat).
 
 | Entita | Popis |
 |---|---|
-| `switch.program_topeni` | Program řídí termostat (zapnuto/vypnuto, přežije restart) |
-| `sensor.program_topeni` | Teplota aktuálního úseku. Atributy `next_change`, `next_temperature`, `day_type`, `schedule` |
+| `switch.…program_topeni` | Program řídí termostat (zapnuto/vypnuto, přežije restart) |
+| `sensor.…program_topeni` | Teplota aktuálního úseku. Atributy `next_change`, `next_temperature`, `day_type`, `schedule` |
+
+Přesné ID entit určí Home Assistant (např. podle místnosti zařízení: `sensor.obyvak_program_topeni`).
 
 `day_type` je `week`, `workday`, `freeday`, `holiday`, `vacation_home` nebo `vacation_away`.
 
@@ -71,9 +73,9 @@ data:
 
 ```yaml
 type: custom:program-topeni-card
-# volitelně:
-# sensor: sensor.program_topeni
-# switch: switch.program_topeni
+# volitelně, jinak si karta entity integrace najde sama:
+# sensor: sensor.obyvak_program_topeni
+# switch: switch.obyvak_program_topeni
 ```
 
 Změny programu se termostatu posílají až tlačítkem **Uložit program**.

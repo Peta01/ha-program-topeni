@@ -158,7 +158,9 @@ input[type=datetime-local]{width:100%}
 
 class ProgramTopeniCard extends HTMLElement {
   setConfig(config) {
-    this._config = { sensor: "sensor.program_topeni", switch: "switch.program_topeni", ...(config || {}) };
+    // Bez sensor/switch v konfiguraci si karta najde entity integrace sama (ID závisí na místnosti apod.).
+    this._userConfig = { ...(config || {}) };
+    this._config = { ...this._userConfig };
     this._draft = null;
     this._dirty = false;
     this._sel = null;
@@ -178,6 +180,7 @@ class ProgramTopeniCard extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     if (!this.shadowRoot) this._init();
+    if (!this._config.sensor || !this._config.switch) this._discover(hass);
     const sensor = hass.states[this._config.sensor];
     const sw = hass.states[this._config.switch];
     if (sensor === this._lastSensor && sw === this._lastSwitch) return;
@@ -191,6 +194,23 @@ class ProgramTopeniCard extends HTMLElement {
   }
 
   // ------------------------------------------------------------ data
+
+  _discover(hass) {
+    const ids = Object.keys(hass.states);
+    const registry = hass.entities || {};
+    const own = (id) => registry[id] && registry[id].platform === "program_topeni";
+    if (!this._config.sensor) {
+      this._config.sensor =
+        ids.find((id) => id.startsWith("sensor.") && own(id)) ||
+        ids.find((id) => id.startsWith("sensor.") && hass.states[id].attributes.schedule && hass.states[id].attributes.climate_entity);
+    }
+    if (!this._config.switch) {
+      const sensorDevice = registry[this._config.sensor] && registry[this._config.sensor].device_id;
+      this._config.switch =
+        ids.find((id) => id.startsWith("switch.") && own(id) && (!sensorDevice || registry[id].device_id === sensorDevice)) ||
+        (ids.includes("switch.program_topeni") ? "switch.program_topeni" : undefined);
+    }
+  }
 
   get _sensor() {
     return this._hass && this._hass.states[this._config.sensor];
@@ -258,7 +278,11 @@ class ProgramTopeniCard extends HTMLElement {
     if (!sensor || !this._schedule) {
       this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card><div class="wrap">
         <h1>Program topení</h1>
-        <div class="err">Entita ${esc(this._config.sensor)} není k dispozici. Je integrace Program topení nastavená?</div>
+        <div class="err">${
+          this._config.sensor
+            ? `Entita ${esc(this._config.sensor)} není k dispozici.`
+            : "Nenašel jsem senzor integrace Program topení."
+        } Je integrace Program topení nastavená?</div>
       </div></ha-card>`;
       return;
     }
