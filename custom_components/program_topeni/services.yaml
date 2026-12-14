@@ -1,0 +1,50 @@
+set_schedule:
+  fields:
+    mode:
+      example: templates
+      selector:
+        select:
+          options:
+            - week
+            - templates
+          translation_key: mode
+    week:
+      example: '{"mon": [{"time": "00:00", "temp": 18}, {"time": "06:00", "temp": 21}], "tue": "..."}'
+      selector:
+        object:
+    templates:
+      example: '{"workday": [{"time": "00:00", "temp": 18}], "freeday": [{"time": "00:00", "temp": 18}]}'
+      selector:
+        object:
+
+set_vacation:
+  fields:
+    type:
+      required: true
+      example: away
+      selector:
+        select:
+          options:
+            - away
+            - home
+          translation_key: vacation_type
+    start:
+      example: "2026-12-24 08:00:00"
+      selector:
+        datetime:
+    end:
+      example: "2027-01-02 15:00:00"
+      selector:
+        datetime:
+    away_temp:
+      example: 16
+      selector:
+        number:
+          min: 5
+          max: 30
+          step: 0.5
+          unit_of_measurement: "°C"
+
+cancel_vacation:
+
+apply_now:

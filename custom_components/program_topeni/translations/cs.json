@@ -1,0 +1,57 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Program topení",
+        "description": "Vyberte termostat, kterému bude program posílat požadovanou teplotu.",
+        "data": { "climate_entity": "Termostat" }
+      }
+    },
+    "abort": { "single_instance_allowed": "Program topení už je nastavený." }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Program topení",
+        "data": { "climate_entity": "Termostat" }
+      }
+    }
+  },
+  "selector": {
+    "mode": {
+      "options": { "week": "Týden Po–Ne", "templates": "Pracovní a volné dny" }
+    },
+    "vacation_type": {
+      "options": { "away": "Dovolená pryč (útlum)", "home": "Dovolená doma (volný den)" }
+    }
+  },
+  "services": {
+    "set_schedule": {
+      "name": "Uložit program",
+      "description": "Uloží režim a programy dnů. Vynechané položky zůstanou beze změny.",
+      "fields": {
+        "mode": { "name": "Režim", "description": "Týden Po–Ne, nebo šablony pracovní a volný den." },
+        "week": { "name": "Týden", "description": "Programy dnů mon–sun: seznam přechodů {time: HH:MM, temp}." },
+        "templates": { "name": "Šablony", "description": "Programy workday a freeday: seznam přechodů {time: HH:MM, temp}." }
+      }
+    },
+    "set_vacation": {
+      "name": "Nastavit dovolenou",
+      "description": "Dovolená pryč drží útlumovou teplotu, dovolená doma jede podle šablony volný den.",
+      "fields": {
+        "type": { "name": "Typ", "description": "Pryč, nebo doma." },
+        "start": { "name": "Od", "description": "Začátek dovolené, výchozí je teď." },
+        "end": { "name": "Do", "description": "Konec dovolené. Bez konce platí do zrušení." },
+        "away_temp": { "name": "Útlumová teplota", "description": "Teplota pro dovolenou pryč." }
+      }
+    },
+    "cancel_vacation": {
+      "name": "Zrušit dovolenou",
+      "description": "Zruší dovolenou a vrátí program k normálu."
+    },
+    "apply_now": {
+      "name": "Použít hned",
+      "description": "Hned pošle termostatu teplotu aktuálního úseku programu."
+    }
+  }
+}

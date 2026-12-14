@@ -1,0 +1,14 @@
+{
+  "domain": "program_topeni",
+  "name": "Program topení",
+  "codeowners": ["@Peta01"],
+  "config_flow": true,
+  "dependencies": ["http", "frontend"],
+  "documentation": "https://github.com/Peta01/ha-program-topeni",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/Peta01/ha-program-topeni/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

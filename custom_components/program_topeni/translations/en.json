@@ -1,0 +1,57 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Heating program",
+        "description": "Choose the thermostat the program sends the target temperature to.",
+        "data": { "climate_entity": "Thermostat" }
+      }
+    },
+    "abort": { "single_instance_allowed": "Heating program is already configured." }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Heating program",
+        "data": { "climate_entity": "Thermostat" }
+      }
+    }
+  },
+  "selector": {
+    "mode": {
+      "options": { "week": "Week Mon–Sun", "templates": "Workdays and days off" }
+    },
+    "vacation_type": {
+      "options": { "away": "Vacation away (setback)", "home": "Vacation at home (day off)" }
+    }
+  },
+  "services": {
+    "set_schedule": {
+      "name": "Save program",
+      "description": "Saves the mode and day programs. Omitted items stay unchanged.",
+      "fields": {
+        "mode": { "name": "Mode", "description": "Week Mon–Sun, or workday and day-off templates." },
+        "week": { "name": "Week", "description": "Programs for mon–sun: list of transitions {time: HH:MM, temp}." },
+        "templates": { "name": "Templates", "description": "Programs workday and freeday: list of transitions {time: HH:MM, temp}." }
+      }
+    },
+    "set_vacation": {
+      "name": "Set vacation",
+      "description": "Vacation away holds the setback temperature, vacation at home follows the day-off template.",
+      "fields": {
+        "type": { "name": "Type", "description": "Away or home." },
+        "start": { "name": "From", "description": "Start of the vacation, defaults to now." },
+        "end": { "name": "To", "description": "End of the vacation. Without an end it lasts until cancelled." },
+        "away_temp": { "name": "Setback temperature", "description": "Temperature while away." }
+      }
+    },
+    "cancel_vacation": {
+      "name": "Cancel vacation",
+      "description": "Cancels the vacation and returns to the normal program."
+    },
+    "apply_now": {
+      "name": "Apply now",
+      "description": "Sends the temperature of the current program segment to the thermostat now."
+    }
+  }
+}
