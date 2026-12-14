@@ -1,6 +1,7 @@
 {
   "domain": "program_topeni",
   "name": "Program topení",
+  "categories": ["climate.thermostats_heating"],
   "codeowners": ["@Peta01"],
   "config_flow": true,
   "dependencies": ["http", "frontend"],
