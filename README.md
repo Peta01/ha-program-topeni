@@ -80,6 +80,9 @@ type: custom:program-topeni-card
 
 Změny programu se termostatu posílají až tlačítkem **Uložit program**.
 
+V režimu Týden Po–Ne jde týden naplnit ze šablon (Po–Pá pracovní den, So–Ne volný den)
+nebo do jednoho dne vložit šablonu pracovní či volný den.
+
 ## Mimo rozsah
 
 Ochrana proti mrazu, okna, přítomnost, předtápění ani ekvitermní regulace v integraci nejsou.

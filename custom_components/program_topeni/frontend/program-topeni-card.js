@@ -305,6 +305,12 @@ class ProgramTopeniCard extends HTMLElement {
       <div id="status">${this._statusHtml()}</div>
       ${this._renderModes()}
       <div id="tl">${this._renderTimeline()}</div>
+      ${
+        this._draft.mode === "week"
+          ? `<div class="btns"><span class="muted">Ze šablon:</span>
+              <button class="btn" data-action="fill-week">Po–Pá pracovní den, So–Ne volný den</button></div>`
+          : ""
+      }
       ${this._draft.mode === "templates" ? this._renderCalendar() : ""}
       ${this._sel ? this._renderEditor() : ""}
       ${this._renderVacation()}
@@ -424,7 +430,10 @@ class ProgramTopeniCard extends HTMLElement {
       )
       .join("");
     const copy = week
-      ? `<div class="btns sep"><span class="muted">Kopírovat ${DAY_ACC[key]} na</span>
+      ? `<div class="btns sep"><span class="muted">Vložit šablonu</span>
+          <button class="btn" data-action="paste-tpl" data-tpl="workday">Pracovní den</button>
+          <button class="btn" data-action="paste-tpl" data-tpl="freeday">Volný den</button></div>
+        <div class="btns"><span class="muted">Kopírovat ${DAY_ACC[key]} na</span>
           <button class="btn" data-action="copy" data-target="weekdays">Po–Pá</button>
           <button class="btn" data-action="copy" data-target="weekend">So–Ne</button>
           <button class="btn" data-action="copy" data-target="all">Celý týden</button></div>`
@@ -531,7 +540,8 @@ class ProgramTopeniCard extends HTMLElement {
       }
       case "mode":
         this._draft.mode = el.dataset.mode;
-        this._dirty = this._draft.mode !== this._schedule.mode || this._dirty;
+        // Přepnutí tam a zpět bez jiných úprav není neuložená změna.
+        this._dirty = JSON.stringify(this._draft) !== JSON.stringify(this._pickPrograms(this._schedule));
         this._sel = null;
         break;
       case "select":
@@ -555,6 +565,16 @@ class ProgramTopeniCard extends HTMLElement {
         break;
       case "copy":
         this._copy(key, el.dataset.target);
+        break;
+      case "paste-tpl":
+        this._draft.week[key] = clone(this._draft.templates[el.dataset.tpl]);
+        this._dirty = true;
+        break;
+      case "fill-week":
+        DAYS.forEach((d, idx) => {
+          this._draft.week[d] = clone(this._draft.templates[idx < 5 ? "workday" : "freeday"]);
+        });
+        this._dirty = true;
         break;
       case "discard":
         this._draft = this._pickPrograms(this._schedule);
