@@ -18,26 +18,22 @@
     }
   },
   "selector": {
-    "mode": {
-      "options": { "week": "Week Mon–Sun", "templates": "Workdays and days off" }
-    },
     "vacation_type": {
-      "options": { "away": "Vacation away (setback)", "home": "Vacation at home (day off)" }
+      "options": { "away": "Vacation away (setback)", "home": "Vacation at home (Sunday program)" }
     }
   },
   "services": {
     "set_schedule": {
       "name": "Save program",
-      "description": "Saves the mode and day programs. Omitted items stay unchanged.",
+      "description": "Saves the day programs and templates. Heating follows the week, public holidays use Sunday. Omitted items stay unchanged.",
       "fields": {
-        "mode": { "name": "Mode", "description": "Week Mon–Sun, or workday and day-off templates." },
         "week": { "name": "Week", "description": "Programs for mon–sun: list of transitions {time: HH:MM, temp}." },
-        "templates": { "name": "Templates", "description": "Programs workday and freeday: list of transitions {time: HH:MM, temp}." }
+        "templates": { "name": "Templates", "description": "Templates workday and freeday for filling the week (they do not drive heating): list of transitions {time: HH:MM, temp}." }
       }
     },
     "set_vacation": {
       "name": "Set vacation",
-      "description": "Vacation away holds the setback temperature, vacation at home follows the day-off template.",
+      "description": "Vacation away holds the setback temperature, vacation at home follows the Sunday program every day.",
       "fields": {
         "type": { "name": "Type", "description": "Away or home." },
         "start": { "name": "From", "description": "Start of the vacation, defaults to now." },

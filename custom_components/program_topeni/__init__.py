@@ -38,7 +38,6 @@ type ProgramConfigEntry = ConfigEntry[ProgramController]
 # Detailní validace programu je v scheduler.validate_programs (potřebuje rozsah termostatu).
 SET_SCHEDULE_SCHEMA = vol.Schema(
     {
-        vol.Optional("mode"): vol.In(scheduler.MODES),
         vol.Optional("week"): dict,
         vol.Optional("templates"): dict,
     }

@@ -14,13 +14,8 @@ const DAY_NAME = { mon: "Pondělí", tue: "Úterý", wed: "Středa", thu: "Čtvr
 const DAY_ACC = { mon: "pondělí", tue: "úterý", wed: "středu", thu: "čtvrtek", fri: "pátek", sat: "sobotu", sun: "neděli" };
 const TPL_NAME = { workday: "Pracovní den", freeday: "Volný den" };
 const WEEKDAY_ABBR = ["ne", "po", "út", "st", "čt", "pá", "so"];
-const DAY_TYPE = {
-  workday: "Pracovní den",
-  freeday: "Volný den",
-  holiday: "Svátek",
-  vacation_home: "Dovolená doma",
-  vacation_away: "Dovolená pryč",
-};
+// Šablona se propisuje do dnů své skupiny, které ji mají beze změny.
+const TPL_DAYS = { workday: ["mon", "tue", "wed", "thu", "fri"], freeday: ["sat", "sun"] };
 const MAX_TRANSITIONS = 8;
 const STEP = 0.5;
 
@@ -38,6 +33,10 @@ const validTime = (s) => typeof s === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.te
 // Seřazená kopie programu; neplatné (rozepsané) časy na konec.
 const sortProgram = (p) =>
   [...p].sort((a, b) => (validTime(a.time) ? toMin(a.time) : 1e9) - (validTime(b.time) ? toMin(b.time) : 1e9));
+// Otisk programu dne / celého konceptu pro porovnání (nezávislý na pořadí klíčů a zápisu čísel).
+const progSnap = (p) => JSON.stringify(p.map((t) => [t.time, Number(t.temp)]));
+const snapshot = (d) =>
+  [...DAYS.map((k) => d.week[k]), ...Object.keys(TPL_NAME).map((k) => d.templates[k])].map(progSnap).join("|");
 
 function tempColor(t) {
   if (t <= 16) return "#a9c8ec";
@@ -75,10 +74,6 @@ function isHoliday(d) {
   const diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - easter) / 86400000);
   return diff === 1 || (diff === -2 && d.getFullYear() >= 2016);
 }
-function templateDayType(d) {
-  if (isHoliday(d)) return "holiday";
-  return d.getDay() === 0 || d.getDay() === 6 ? "freeday" : "workday";
-}
 
 // ---------------------------------------------------------------- ikony
 
@@ -107,11 +102,9 @@ h2{margin:0;font-size:16px;font-weight:500}
 .status.vac{background:rgba(21,101,192,.1)}
 .big{font-size:40px;font-weight:500;line-height:1.1}
 .next{font-size:18px;font-weight:500}
-.chip{margin-left:auto;margin-bottom:6px;font-size:13px;border-radius:12px;padding:4px 10px;background:rgba(2,119,189,.12);color:var(--primary-text-color)}
+.by{margin-left:auto;padding-bottom:4px}
+.chip{display:inline-block;margin-top:2px;font-size:13px;border-radius:12px;padding:4px 10px;background:rgba(2,119,189,.12);color:var(--primary-text-color)}
 .chip.vac{background:#1565c0;color:#fff}
-.modes{display:flex;gap:4px;padding:4px;border-radius:22px;background:var(--secondary-background-color,#eceff1)}
-.modes button{flex:1;min-height:40px;font:inherit;font-size:14px;font-weight:500;border:none;background:transparent;color:var(--secondary-text-color);border-radius:18px;cursor:pointer}
-.modes button.on{background:var(--card-background-color,#fff);color:var(--primary-color);box-shadow:0 1px 2px rgba(0,0,0,.2)}
 .hint{font-size:13px;color:var(--secondary-text-color)}
 .tl{display:flex;flex-direction:column;gap:6px}
 .row{display:flex;align-items:center;gap:10px;padding:0;border:none;background:none;font:inherit;color:inherit;cursor:pointer;text-align:left;width:100%}
@@ -122,10 +115,7 @@ h2{margin:0;font-size:16px;font-weight:500}
 .seg{position:absolute;top:0;bottom:0;border-right:1px solid #fff;box-sizing:border-box;font-size:12px;padding-left:5px;overflow:hidden;white-space:nowrap;color:#1f2937}
 .now{position:absolute;top:0;bottom:0;width:2px;background:var(--error-color,#c62828)}
 .axis{display:flex;justify-content:space-between;font-size:11px;color:var(--secondary-text-color)}
-.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
-.cal div{border-radius:8px;padding:6px 2px;text-align:center;font-size:12px;line-height:1.35}
-.cal .w{background:rgba(66,133,244,.12)}
-.cal .f{background:rgba(245,154,85,.18)}
+.tplhead{display:flex;flex-direction:column;gap:2px;margin-top:4px}
 .box{border:1px solid var(--divider-color,#dadce0);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px}
 .boxhead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .tr{display:flex;align-items:center;gap:8px}
@@ -167,6 +157,8 @@ class ProgramTopeniCard extends HTMLElement {
     this._config = { ...this._userConfig };
     this._draft = null;
     this._dirty = false;
+    this._stale = false; // program se mezitím uložil jinde, koncept vychází ze starší verze
+    this._base = null; // otisk uloženého programu, ze kterého koncept vychází
     this._sel = null;
     this._vac = null; // otevřený formulář dovolené
     this._error = "";
@@ -190,11 +182,13 @@ class ProgramTopeniCard extends HTMLElement {
     if (sensor === this._lastSensor && sw === this._lastSwitch) return;
     this._lastSensor = sensor;
     this._lastSwitch = sw;
-    if (!this._dirty && this._schedule) this._draft = this._pickPrograms(this._schedule);
+    this._syncDraft();
     // Když uživatel zrovna píše do políčka, překreslit jen stav, aby nepřišel o rozepsanou hodnotu.
     const active = this.shadowRoot.activeElement;
-    if (active && active.tagName === "INPUT" && this.shadowRoot.getElementById("status")) this._renderStatus();
-    else this._render();
+    if (active && active.tagName === "INPUT" && this.shadowRoot.getElementById("status")) {
+      this._renderStatus();
+      this._renderLive();
+    } else this._render();
   }
 
   // ------------------------------------------------------------ data
@@ -232,21 +226,51 @@ class ProgramTopeniCard extends HTMLElement {
     return [Number.isFinite(min) ? min : 5, Number.isFinite(max) ? max : 30];
   }
 
-  _pickPrograms(s) {
-    return clone({ mode: s.mode, week: s.week, templates: s.templates });
+  // Převzít uložený program ze serveru. Rozpracovaný koncept se nepřepíše, ale když se
+  // program mezitím uložil jinde (jiné okno, zařízení), karta na to upozorní.
+  _syncDraft() {
+    const s = this._schedule;
+    if (!s) return;
+    const base = snapshot(s);
+    if (base === this._base) return;
+    const changedElsewhere = this._base !== null && !this._busy;
+    this._base = base;
+    if (!this._dirty || !this._draft) {
+      this._draft = this._pickPrograms(s);
+      this._dirty = false;
+      this._stale = false;
+    } else if (snapshot(this._draft) === base) {
+      this._dirty = false;
+      this._stale = false;
+    } else if (changedElsewhere) {
+      this._stale = true;
+    }
   }
 
-  _keys() {
-    return this._draft.mode === "week" ? DAYS : ["workday", "freeday"];
+  _pickPrograms(s) {
+    return clone({ week: s.week, templates: s.templates });
+  }
+
+  _isDay(key) {
+    return DAYS.includes(key);
   }
 
   _program(key) {
-    return this._draft.mode === "week" ? this._draft.week[key] : this._draft.templates[key];
+    return this._isDay(key) ? this._draft.week[key] : this._draft.templates[key];
+  }
+
+  // Dny skupiny šablony, které ji teď mají beze změny (úprava šablony se do nich propíše).
+  _linkedDays(tpl) {
+    const own = progSnap(this._draft.templates[tpl]);
+    return TPL_DAYS[tpl].filter((d) => progSnap(this._draft.week[d]) === own);
   }
 
   _setProgram(key, program) {
-    if (this._draft.mode === "week") this._draft.week[key] = program;
-    else this._draft.templates[key] = program;
+    if (this._isDay(key)) this._draft.week[key] = program;
+    else {
+      this._linkedDays(key).forEach((d) => (this._draft.week[d] = clone(program)));
+      this._draft.templates[key] = program;
+    }
     this._dirty = true;
   }
 
@@ -268,12 +292,12 @@ class ProgramTopeniCard extends HTMLElement {
     return errors;
   }
 
+  // Den týdne, podle kterého se teď topí (svátek a dovolená doma jedou podle neděle).
   _activeKey() {
     const type = this._sensor && this._sensor.attributes.day_type;
     if (type === "vacation_away") return null;
-    if (this._draft.mode === "week") return type === "vacation_home" ? null : dayKey(new Date());
-    if (type === "vacation_home") return "freeday";
-    return templateDayType(new Date()) === "workday" ? "workday" : "freeday";
+    if (type === "holiday" || type === "vacation_home") return "sun";
+    return dayKey(new Date());
   }
 
   // ------------------------------------------------------------ vykreslení
@@ -298,21 +322,16 @@ class ProgramTopeniCard extends HTMLElement {
       return;
     }
     if (!this._draft) this._draft = this._pickPrograms(this._schedule);
-    if (this._sel && !this._keys().includes(this._sel)) this._sel = null;
 
     this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card><div class="wrap">
       ${this._renderHead()}
       <div id="status">${this._statusHtml()}</div>
-      ${this._renderModes()}
       <div id="tl">${this._renderTimeline()}</div>
-      ${
-        this._draft.mode === "week"
-          ? `<div class="btns"><span class="muted">Ze šablon:</span>
-              <button class="btn" data-action="fill-week">Po–Pá pracovní den, So–Ne volný den</button></div>`
-          : ""
-      }
-      ${this._draft.mode === "templates" ? this._renderCalendar() : ""}
-      ${this._sel ? this._renderEditor() : ""}
+      ${this._renderHolidays()}
+      ${this._sel && this._isDay(this._sel) ? this._renderEditor() : ""}
+      <div id="tpl">${this._renderTemplates()}</div>
+      <div class="btns"><button class="btn" data-action="fill-week">Vyplnit týden ze šablon: Po–Pá pracovní den, So–Ne volný den</button></div>
+      ${this._sel && !this._isDay(this._sel) ? this._renderEditor() : ""}
       ${this._renderVacation()}
       <div id="save" style="display:flex;flex-direction:column;gap:8px">${this._renderSave()}</div>
     </div></ha-card>`;
@@ -342,7 +361,13 @@ class ProgramTopeniCard extends HTMLElement {
   _statusHtml() {
     const a = this._sensor.attributes;
     const vac = a.day_type && a.day_type.startsWith("vacation");
-    const chip = a.day_type === "week" ? DAY_NAME[dayKey(new Date())] : DAY_TYPE[a.day_type] || "";
+    const chip =
+      {
+        week: DAY_NAME[dayKey(new Date())],
+        holiday: "Svátek · program neděle",
+        vacation_home: "Dovolená doma · program neděle",
+        vacation_away: `Dovolená pryč · ${fmtTemp(this._schedule.away_temp)}`,
+      }[a.day_type] || "";
     const next = a.next_change
       ? `${fmtDateTime(new Date(a.next_change), true)} → ${fmtTemp(a.next_temperature)}`
       : "beze změny";
@@ -350,71 +375,65 @@ class ProgramTopeniCard extends HTMLElement {
     return `<div class="status ${vac ? "vac" : ""}">
         <div><div class="muted">Teď</div><div class="big">${Number.isFinite(value) ? fmtTemp(value) : "–"}</div></div>
         <div style="padding-bottom:4px"><div class="muted">Příště</div><div class="next">${esc(next)}</div></div>
-        ${chip ? `<div class="chip ${vac ? "vac" : ""}">${esc(chip)}</div>` : ""}
+        ${chip ? `<div class="by"><div class="muted">Topí podle</div><div class="chip ${vac ? "vac" : ""}">${esc(chip)}</div></div>` : ""}
       </div>`;
   }
 
-  _renderModes() {
-    const m = this._draft.mode;
-    const changed = m !== this._schedule.mode;
-    return `<div class="modes" role="group" aria-label="Režim programu">
-        <button class="${m === "week" ? "on" : ""}" data-action="mode" data-mode="week" aria-pressed="${m === "week"}">Týden Po–Ne</button>
-        <button class="${m === "templates" ? "on" : ""}" data-action="mode" data-mode="templates" aria-pressed="${m === "templates"}">Pracovní a volné dny</button>
-      </div>
-      ${changed ? '<div class="hint">Režim se změní až po uložení programu.</div>' : ""}`;
-  }
-
-  _renderTimeline() {
-    const week = this._draft.mode === "week";
+  _row(key, label, name, lblWidth) {
     const active = this._activeKey();
     const now = new Date();
     const nowPct = ((now.getHours() * 60 + now.getMinutes()) / 1440) * 100;
-    const height = week ? 30 : 36;
-    const lblWidth = week ? 26 : 96;
-    const rows = this._keys()
-      .map((key) => {
-        // Osa kreslí seřazený program bez rozepsaných časů; editor drží pořadí, v jakém se píše.
-        const p = sortProgram(this._program(key)).filter((t) => validTime(t.time));
-        const segs = p
-          .map((t, i) => {
-            const a = toMin(t.time);
-            const b = i + 1 < p.length ? toMin(p[i + 1].time) : 1440;
-            const w = ((b - a) / 1440) * 100;
-            return `<span class="seg" style="left:${(a / 1440) * 100}%;width:${w}%;background:${tempColor(t.temp)};line-height:${height}px">${
-              w > 9 ? esc(Number(t.temp).toFixed(1).replace(".", ",")) : ""
-            }</span>`;
-          })
-          .join("");
-        const label = week ? DAY_SHORT[key] : TPL_NAME[key];
-        return `<button class="row ${this._sel === key ? "sel" : ""}" data-action="select" data-key="${key}"
-            aria-expanded="${this._sel === key}" aria-label="Upravit: ${week ? DAY_NAME[key] : TPL_NAME[key]}">
-            <span class="lbl" style="width:${lblWidth}px">${label}</span>
-            <span class="track" style="height:${height}px">${segs}${
-              key === active ? `<span class="now" style="left:${nowPct}%"></span>` : ""
-            }</span>
-          </button>`;
+    // Osa kreslí seřazený program bez rozepsaných časů; editor drží pořadí, v jakém se píše.
+    const p = sortProgram(this._program(key)).filter((t) => validTime(t.time));
+    const segs = p
+      .map((t, i) => {
+        const a = toMin(t.time);
+        const b = i + 1 < p.length ? toMin(p[i + 1].time) : 1440;
+        const w = ((b - a) / 1440) * 100;
+        return `<span class="seg" style="left:${(a / 1440) * 100}%;width:${w}%;background:${tempColor(t.temp)};line-height:30px">${
+          w > 9 ? esc(Number(t.temp).toFixed(1).replace(".", ",")) : ""
+        }</span>`;
       })
       .join("");
-    return `<div class="tl">${rows}
-        <div class="axis" style="margin-left:${lblWidth + 10}px"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div>
+    return `<button class="row ${this._sel === key ? "sel" : ""}" data-action="select" data-key="${key}"
+        aria-expanded="${this._sel === key}" aria-label="Upravit: ${name}">
+        <span class="lbl" style="width:${lblWidth}px">${label}</span>
+        <span class="track" style="height:30px">${segs}${
+          key === active ? `<span class="now" style="left:${nowPct}%"></span>` : ""
+        }</span>
+      </button>`;
+  }
+
+  _renderTimeline() {
+    return `<div class="tl">
+        ${DAYS.map((d) => this._row(d, DAY_SHORT[d], DAY_NAME[d], 26)).join("")}
+        <div class="axis" style="margin-left:36px"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div>
       </div>`;
   }
 
-  _renderCalendar() {
+  _renderTemplates() {
+    return `<div class="tl">
+        <div class="tplhead"><h2>Šablony</h2>
+          <span class="muted">Jen pro rychlé vyplnění týdne, samy netopí. Úprava šablony se propíše do dnů, které ji mají beze změny.</span></div>
+        ${Object.keys(TPL_NAME).map((t) => this._row(t, TPL_NAME[t], `šablona ${TPL_NAME[t]}`, 96)).join("")}
+      </div>`;
+  }
+
+  // Svátky v příštích 7 dnech (topí se podle neděle).
+  _renderHolidays() {
     const today = new Date();
-    const cells = [];
+    const days = [];
     for (let i = 0; i < 7; i++) {
       const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
-      const type = templateDayType(d);
-      const kind = { workday: "pracovní", freeday: "volný", holiday: "svátek" }[type];
-      cells.push(`<div class="${type === "workday" ? "w" : "f"}"><b style="font-weight:500">${DAY_SHORT[dayKey(d)]} ${d.getDate()}.</b><br>${kind}</div>`);
+      if (isHoliday(d) && dayKey(d) !== "sun") days.push(`${DAY_SHORT[dayKey(d)]} ${d.getDate()}. ${d.getMonth() + 1}.`);
     }
-    return `<div class="tl"><div class="hint">Příštích 7 dní · volný den = So, Ne a státní svátek</div><div class="cal">${cells.join("")}</div></div>`;
+    if (!days.length) return "";
+    return `<div class="hint">Svátek ${days.join(", ")}: topí se podle programu neděle.</div>`;
   }
 
   _renderEditor() {
     const key = this._sel;
-    const week = this._draft.mode === "week";
+    const week = this._isDay(key);
     const p = this._program(key);
     const [min, max] = this._range;
     const rows = p
@@ -437,18 +456,35 @@ class ProgramTopeniCard extends HTMLElement {
           <button class="btn" data-action="copy" data-target="weekdays">Po–Pá</button>
           <button class="btn" data-action="copy" data-target="weekend">So–Ne</button>
           <button class="btn" data-action="copy" data-target="all">Celý týden</button></div>`
-      : `<button class="btn" data-action="copy" data-target="${key === "workday" ? "freeday" : "workday"}">Kopírovat na ${
-          key === "workday" ? "volný den" : "pracovní den"
-        }</button>`;
+      : this._templateLinks(key);
     return `<div class="box">
         <div class="boxhead"><h2>${week ? DAY_NAME[key] : `Šablona: ${TPL_NAME[key]}`}</h2>
-          <span class="muted">${key === "freeday" ? "Platí i pro dovolenou doma · " : ""}${p.length} z ${MAX_TRANSITIONS} přechodů</span></div>
+          <span class="muted">${key === "sun" ? "Platí i pro svátky a dovolenou doma · " : ""}${p.length} z ${MAX_TRANSITIONS} přechodů</span></div>
         ${rows}
         <div class="btns">
           <button class="btn" data-action="add" ${p.length >= MAX_TRANSITIONS ? "disabled" : ""}>${ICON.plus}Přidat přechod</button>
-          ${week ? "" : copy}
         </div>
-        ${week ? copy : ""}
+        ${copy}
+      </div>`;
+  }
+
+  // Pod šablonou: které dny se s ní mění a jak ji vložit i do ostatních.
+  _templateLinks(tpl) {
+    const linked = this._linkedDays(tpl);
+    const own = TPL_DAYS[tpl];
+    const other = own.filter((d) => !linked.includes(d));
+    const group = tpl === "workday" ? "Po–Pá" : "So–Ne";
+    const names = (list) => list.map((d) => DAY_SHORT[d]).join(", ");
+    return `<div class="btns sep">
+        <span class="muted">${
+          linked.length ? `Mění se s ní i ${names(linked)}.` : "Žádný den ji teď nemá beze změny."
+        }${other.length ? ` Vlastní program: ${names(other)}.` : ""}</span>
+      </div>
+      <div class="btns">
+        ${other.length ? `<button class="btn" data-action="copy" data-target="${tpl === "workday" ? "weekdays" : "weekend"}">Vložit do celých ${group}</button>` : ""}
+        <button class="btn" data-action="copy" data-target="${tpl === "workday" ? "freeday" : "workday"}">Kopírovat na ${
+          tpl === "workday" ? "volný den" : "pracovní den"
+        }</button>
       </div>`;
   }
 
@@ -468,19 +504,14 @@ class ProgramTopeniCard extends HTMLElement {
 
     const f = this._vac;
     const [min, max] = this._range;
-    const homeHint =
-      f.type === "home" && this._draft.mode === "week"
-        ? '<div class="hint">Dovolená doma jede podle šablony Volný den. Upravíte ji v režimu Pracovní a volné dny (stačí přepnout, upravit a uložit; režim se pak dá přepnout zpět).</div>'
-        : "";
     return `${row}<div class="box">
         <h2>Dovolená</h2>
         <div class="opts" role="radiogroup" aria-label="Typ dovolené">
           <label class="opt ${f.type === "away" ? "on" : ""}"><input type="radio" name="vt" value="away" data-field="vac-type" ${f.type === "away" ? "checked" : ""}>
             <span><b>Pryč</b><span class="muted">Celou dobu útlumová teplota</span></span></label>
           <label class="opt ${f.type === "home" ? "on" : ""}"><input type="radio" name="vt" value="home" data-field="vac-type" ${f.type === "home" ? "checked" : ""}>
-            <span><b>Doma</b><span class="muted">Každý den jako volný den</span></span></label>
+            <span><b>Doma</b><span class="muted">Každý den podle programu neděle</span></span></label>
         </div>
-        ${homeHint}
         <div class="grid2">
           <label>Od<input type="datetime-local" value="${f.start}" data-field="vac-start"></label>
           <label>Do<input type="datetime-local" value="${f.end}" data-field="vac-end" ${f.noEnd ? "disabled" : ""}></label>
@@ -507,6 +538,11 @@ class ProgramTopeniCard extends HTMLElement {
     const errors = this._showErrors ? this._errors() : [];
     return `${errors.map((e) => `<div class="err">${esc(e)}</div>`).join("")}
       ${this._error ? `<div class="err">${esc(this._error)}</div>` : ""}
+      ${
+        this._stale
+          ? '<div class="err">Program se mezitím uložil jinde (v jiném okně nebo zařízení). Tady rozpracované změny vycházejí ze starší verze. Zahoďte je, ať se načte uložený program; uložením byste ho přepsali.</div>'
+          : ""
+      }
       <div class="btns end">
         ${this._dirty ? '<span class="dirty">Neuložené změny</span>' : ""}
         <button class="btn" data-action="discard" ${this._dirty ? "" : "disabled"}>Zahodit změny</button>
@@ -518,7 +554,9 @@ class ProgramTopeniCard extends HTMLElement {
   _renderLive() {
     const tl = this.shadowRoot.getElementById("tl");
     const save = this.shadowRoot.getElementById("save");
+    const tpl = this.shadowRoot.getElementById("tpl");
     if (tl) tl.innerHTML = this._renderTimeline();
+    if (tpl) tpl.innerHTML = this._renderTemplates();
     if (save) save.innerHTML = this._renderSave();
   }
 
@@ -538,12 +576,6 @@ class ProgramTopeniCard extends HTMLElement {
         this._call("switch", on ? "turn_off" : "turn_on", { entity_id: this._config.switch });
         return;
       }
-      case "mode":
-        this._draft.mode = el.dataset.mode;
-        // Přepnutí tam a zpět bez jiných úprav není neuložená změna.
-        this._dirty = JSON.stringify(this._draft) !== JSON.stringify(this._pickPrograms(this._schedule));
-        this._sel = null;
-        break;
       case "select":
         this._sel = this._sel === el.dataset.key ? null : el.dataset.key;
         break;
@@ -567,7 +599,7 @@ class ProgramTopeniCard extends HTMLElement {
         this._copy(key, el.dataset.target);
         break;
       case "paste-tpl":
-        this._draft.week[key] = clone(this._draft.templates[el.dataset.tpl]);
+        this._setProgram(key, clone(this._draft.templates[el.dataset.tpl]));
         this._dirty = true;
         break;
       case "fill-week":
@@ -579,6 +611,7 @@ class ProgramTopeniCard extends HTMLElement {
       case "discard":
         this._draft = this._pickPrograms(this._schedule);
         this._dirty = false;
+        this._stale = false;
         this._error = "";
         this._showErrors = false;
         break;
@@ -661,6 +694,7 @@ class ProgramTopeniCard extends HTMLElement {
     targets.forEach((t) => {
       if (t !== key) this._setProgram(t, clone(p));
     });
+    this._dirty = true;
   }
 
   async _save() {
@@ -678,6 +712,8 @@ class ProgramTopeniCard extends HTMLElement {
     try {
       await this._hass.callService("program_topeni", "set_schedule", clone(this._draft));
       this._dirty = false;
+      this._stale = false;
+      this._base = snapshot(this._draft);
       this._showErrors = false;
     } catch (err) {
       this._error = `Uložení se nepovedlo: ${err.message || err}`;

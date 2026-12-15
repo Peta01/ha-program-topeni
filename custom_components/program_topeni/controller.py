@@ -100,7 +100,7 @@ class ProgramController:
         await self._async_refresh(apply=enabled)
 
     async def async_set_schedule(self, payload: dict[str, Any]) -> None:
-        merged = {key: payload.get(key, self.data[key]) for key in ("mode", "week", "templates")}
+        merged = {key: payload.get(key, self.data[key]) for key in ("week", "templates")}
         try:
             programs = scheduler.validate_programs(merged, *self.temp_range())
         except scheduler.ScheduleError as err:

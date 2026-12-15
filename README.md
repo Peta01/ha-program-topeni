@@ -8,14 +8,14 @@ načte sama, takže ji stačí přidat do dashboardu.
 
 ## Co umí
 
-- **Dva režimy programu** (data obou se ukládají, přepnutím se nic neztratí):
-  - **Týden Po–Ne**: každý den týdne má vlastní program.
-  - **Pracovní a volné dny**: šablona *pracovní den* a šablona *volný den*. Volný den je sobota, neděle
-    a český státní svátek (včetně Velkého pátku a Velikonočního pondělí).
+- **Týdenní program Po–Ne**: každý den týdne má vlastní program a topí se vždy podle něj.
+  Český státní svátek (včetně Velkého pátku a Velikonočního pondělí) jede podle programu neděle.
+- **Šablony** *pracovní den* a *volný den* slouží jen k rychlému vyplnění týdne, samy netopí.
+  Úprava šablony se propíše do dnů Po–Pá (resp. So–Ne), které ji mají beze změny.
 - **Program dne**: až 8 přechodů `čas → teplota`, první vždy v 00:00, teplota po 0,5 °C.
 - **Dovolená** s termínem od–do (konec je volitelný):
   - **pryč**: celou dobu jedna útlumová teplota,
-  - **doma**: celou dobu šablona *volný den*, i v režimu Týden Po–Ne.
+  - **doma**: každý den podle programu neděle.
   Po skončení se program sám vrátí k normálu, dovolenou jde kdykoli zrušit.
 - Teplota se termostatu posílá jen ve chvíli, kdy se podle programu mění. Ruční změna na termostatu
   proto platí až do dalšího přechodu. Integrace ji nehlídá.
@@ -47,13 +47,13 @@ Termostat jde později změnit v nastavení integrace (Konfigurovat).
 
 Přesné ID entit určí Home Assistant (např. podle místnosti zařízení: `sensor.obyvak_program_topeni`).
 
-`day_type` je `week`, `workday`, `freeday`, `holiday`, `vacation_home` nebo `vacation_away`.
+`day_type` je `week`, `holiday` (svátek, program neděle), `vacation_home` nebo `vacation_away`.
 
 ## Služby
 
 | Služba | Popis |
 |---|---|
-| `program_topeni.set_schedule` | Uloží režim (`mode`: `week`/`templates`) a programy (`week`, `templates`). |
+| `program_topeni.set_schedule` | Uloží programy dnů (`week`) a šablony (`templates`). |
 | `program_topeni.set_vacation` | `type` (`away`/`home`), `start` (výchozí teď), `end` (volitelné), `away_temp`. |
 | `program_topeni.cancel_vacation` | Zruší dovolenou. |
 | `program_topeni.apply_now` | Hned pošle teplotu aktuálního úseku. |
@@ -80,8 +80,11 @@ type: custom:program-topeni-card
 
 Změny programu se termostatu posílají až tlačítkem **Uložit program**.
 
-V režimu Týden Po–Ne jde týden naplnit ze šablon (Po–Pá pracovní den, So–Ne volný den)
-nebo do jednoho dne vložit šablonu pracovní či volný den.
+Týden jde naplnit ze šablon (Po–Pá pracovní den, So–Ne volný den) nebo do jednoho dne vložit
+šablonu pracovní či volný den.
+
+Starší verze měly režim *Pracovní a volné dny*, kdy se topilo podle šablon. Uložený program
+v tomto režimu se při startu převede na týden (Po–Pá pracovní den, So–Ne volný den).
 
 ## Mimo rozsah
 

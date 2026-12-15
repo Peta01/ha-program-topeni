@@ -27,11 +27,9 @@ def week_data(**days):
     return data
 
 
-def templates_data():
-    data = s.default_data()
-    data["mode"] = s.MODE_TEMPLATES
-    data["templates"] = {"workday": WORK, "freeday": FREE}
-    return data
+def work_free_week():
+    """Po–Pá pracovní den, So–Ne volný den (jak týden vyplní karta ze šablon)."""
+    return week_data(**{d: (WORK if i < 5 else FREE) for i, d in enumerate(s.DAYS)})
 
 
 # ------------------------------------------------------------------ svátky
@@ -137,43 +135,50 @@ def test_week_over_end_of_week():
     assert s.next_change(data, at(2026, 12, 20, 23), TZ) == s.Change(at(2026, 12, 21, 5), 21.0)
 
 
-def test_week_ignores_holidays():
-    data = week_data(thu=day(("00:00", 22.0)))
-    # 2026-12-24 je čtvrtek a svátek, v režimu Po–Ne platí program čtvrtka
-    assert s.state_at(data, at(2026, 12, 24, 12), TZ) == s.State(22.0, s.DAY_WEEK)
+def test_holiday_uses_sunday():
+    data = week_data(thu=day(("00:00", 22.0)), sun=day(("00:00", 19.0)))
+    # 2026-12-24 je čtvrtek a svátek → program neděle
+    assert s.state_at(data, at(2026, 12, 24, 12), TZ) == s.State(19.0, s.DAY_HOLIDAY)
+    assert s.state_at(data, at(2026, 12, 17, 12), TZ) == s.State(22.0, s.DAY_WEEK)
 
 
 def test_constant_program_has_no_change():
     assert s.next_change(s.default_data(), at(2026, 12, 14, 12), TZ) is None
 
 
-# ------------------------------------------------------------------ šablony
+# ------------------------------------------------------------------ pracovní a volné dny
 
 
-def test_templates_workday_weekend_holiday():
-    data = templates_data()
-    assert s.state_at(data, at(2026, 12, 15, 7), TZ) == s.State(21.0, s.DAY_WORKDAY)   # út
-    assert s.state_at(data, at(2026, 12, 19, 7), TZ) == s.State(18.0, s.DAY_FREEDAY)   # so
+def test_work_free_week():
+    data = work_free_week()
+    assert s.state_at(data, at(2026, 12, 15, 7), TZ) == s.State(21.0, s.DAY_WEEK)      # út
+    assert s.state_at(data, at(2026, 12, 19, 7), TZ) == s.State(18.0, s.DAY_WEEK)      # so
     assert s.state_at(data, at(2026, 12, 24, 7), TZ) == s.State(18.0, s.DAY_HOLIDAY)   # čt, svátek
 
 
-def test_templates_friday_to_saturday():
-    data = templates_data()
+def test_friday_to_saturday():
+    data = work_free_week()
     # pá 18.12. 22:00 → 18 °C; so začíná 18 °C, první změna so 08:00
     assert s.next_change(data, at(2026, 12, 18, 22, 30), TZ) == s.Change(at(2026, 12, 19, 8), 21.0)
 
 
-def test_templates_workday_before_holiday():
-    data = templates_data()
-    # st 23.12. 22:00 → 18; čt 24.12. svátek → volný den, změna v 08:00 (ne v 06:00)
+def test_workday_before_holiday():
+    data = work_free_week()
+    # st 23.12. 22:00 → 18; čt 24.12. svátek → neděle, změna v 08:00 (ne v 06:00)
     assert s.next_change(data, at(2026, 12, 23, 22, 30), TZ) == s.Change(at(2026, 12, 24, 8), 21.0)
+
+
+def test_templates_do_not_drive_heating():
+    data = week_data(tue=WORK)
+    data["templates"] = {"workday": FREE, "freeday": FREE}
+    assert s.state_at(data, at(2026, 12, 15, 7), TZ) == s.State(21.0, s.DAY_WEEK)
 
 
 # ------------------------------------------------------------------ dovolená
 
 
 def test_vacation_away():
-    data = templates_data()
+    data = work_free_week()
     data["away_temp"] = 16.0
     data["vacation"] = s.validate_vacation("away", at(2026, 12, 15, 10), at(2026, 12, 17, 18))
     assert s.state_at(data, at(2026, 12, 15, 9), TZ).temperature == 19.0
@@ -184,9 +189,8 @@ def test_vacation_away():
     assert s.next_change(data, at(2026, 12, 16, 7), TZ) == s.Change(at(2026, 12, 17, 18), 21.5)
 
 
-def test_vacation_home_uses_freeday_template_also_in_week_mode():
-    data = week_data(tue=WORK)
-    data["templates"]["freeday"] = FREE
+def test_vacation_home_uses_sunday():
+    data = week_data(tue=WORK, sun=FREE)
     data["vacation"] = s.validate_vacation("home", at(2026, 12, 15, 0), None)
     assert s.state_at(data, at(2026, 12, 15, 7), TZ) == s.State(18.0, s.DAY_VACATION_HOME)
     assert s.next_change(data, at(2026, 12, 15, 7), TZ) == s.Change(at(2026, 12, 15, 8), 21.0)
@@ -238,6 +242,20 @@ def test_next_refresh_midnight_or_vacation_boundary():
 
 
 def test_merge_defaults_keeps_stored():
-    stored = {"mode": "templates", "away_temp": 15.0}
+    data = s.merge_defaults({"away_temp": 15.0})
+    assert data["away_temp"] == 15.0 and data["vacation"] is None and "mode" not in data
+
+
+def test_merge_defaults_converts_templates_mode_to_week():
+    stored = s.default_data()
+    stored.update(mode="templates", templates={"workday": WORK, "freeday": FREE})
     data = s.merge_defaults(stored)
-    assert data["mode"] == "templates" and data["away_temp"] == 15.0 and data["vacation"] is None
+    assert "mode" not in data
+    assert [data["week"][d] for d in s.DAYS] == [WORK] * 5 + [FREE] * 2
+    assert data["templates"] == {"workday": WORK, "freeday": FREE}
+
+
+def test_merge_defaults_week_mode_keeps_week():
+    stored = s.default_data()
+    stored.update(mode="week", week={d: FREE for d in s.DAYS}, templates={"workday": WORK, "freeday": WORK})
+    assert s.merge_defaults(stored)["week"]["mon"] == FREE

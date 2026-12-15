@@ -1,13 +1,5 @@
 set_schedule:
   fields:
-    mode:
-      example: templates
-      selector:
-        select:
-          options:
-            - week
-            - templates
-          translation_key: mode
     week:
       example: '{"mon": [{"time": "00:00", "temp": 18}, {"time": "06:00", "temp": 21}], "tue": "..."}'
       selector:

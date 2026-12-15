@@ -18,26 +18,22 @@
     }
   },
   "selector": {
-    "mode": {
-      "options": { "week": "Týden Po–Ne", "templates": "Pracovní a volné dny" }
-    },
     "vacation_type": {
-      "options": { "away": "Dovolená pryč (útlum)", "home": "Dovolená doma (volný den)" }
+      "options": { "away": "Dovolená pryč (útlum)", "home": "Dovolená doma (program neděle)" }
     }
   },
   "services": {
     "set_schedule": {
       "name": "Uložit program",
-      "description": "Uloží režim a programy dnů. Vynechané položky zůstanou beze změny.",
+      "description": "Uloží programy dnů a šablony. Topí se podle týdne, svátek podle neděle. Vynechané položky zůstanou beze změny.",
       "fields": {
-        "mode": { "name": "Režim", "description": "Týden Po–Ne, nebo šablony pracovní a volný den." },
         "week": { "name": "Týden", "description": "Programy dnů mon–sun: seznam přechodů {time: HH:MM, temp}." },
-        "templates": { "name": "Šablony", "description": "Programy workday a freeday: seznam přechodů {time: HH:MM, temp}." }
+        "templates": { "name": "Šablony", "description": "Šablony workday a freeday pro vyplňování týdne (na topení nemají vliv): seznam přechodů {time: HH:MM, temp}." }
       }
     },
     "set_vacation": {
       "name": "Nastavit dovolenou",
-      "description": "Dovolená pryč drží útlumovou teplotu, dovolená doma jede podle šablony volný den.",
+      "description": "Dovolená pryč drží útlumovou teplotu, dovolená doma jede každý den podle programu neděle.",
       "fields": {
         "type": { "name": "Typ", "description": "Pryč, nebo doma." },
         "start": { "name": "Od", "description": "Začátek dovolené, výchozí je teď." },

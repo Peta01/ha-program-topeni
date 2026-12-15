@@ -14,10 +14,7 @@ from typing import Any
 
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
-MODE_WEEK = "week"
-MODE_TEMPLATES = "templates"
-MODES = (MODE_WEEK, MODE_TEMPLATES)
-
+# Topí se vždy podle týdne Po–Ne. Šablony slouží jen k jeho rychlému vyplnění v kartě.
 TPL_WORKDAY = "workday"
 TPL_FREEDAY = "freeday"
 TEMPLATES = (TPL_WORKDAY, TPL_FREEDAY)
@@ -26,11 +23,9 @@ VAC_AWAY = "away"
 VAC_HOME = "home"
 VACATION_TYPES = (VAC_AWAY, VAC_HOME)
 
-DAY_WEEK = "week"  # režim Po–Ne, běžný den
-DAY_WORKDAY = "workday"
-DAY_FREEDAY = "freeday"
-DAY_HOLIDAY = "holiday"
-DAY_VACATION_HOME = "vacation_home"
+DAY_WEEK = "week"  # běžný den podle týdne
+DAY_HOLIDAY = "holiday"  # státní svátek: program neděle
+DAY_VACATION_HOME = "vacation_home"  # dovolená doma: program neděle
 DAY_VACATION_AWAY = "vacation_away"
 
 MAX_TRANSITIONS = 8
@@ -76,7 +71,6 @@ def default_data() -> dict[str, Any]:
     """Výchozí data při prvním spuštění."""
     return {
         "enabled": True,
-        "mode": MODE_WEEK,
         "week": {day: _flat_day() for day in DAYS},
         "templates": {tpl: _flat_day() for tpl in TEMPLATES},
         "away_temp": DEFAULT_AWAY_TEMP,
@@ -169,11 +163,9 @@ def validate_day(program: Any, min_temp: float, max_temp: float, what: str = "de
 
 
 def validate_programs(data: Any, min_temp: float, max_temp: float) -> dict[str, Any]:
-    """Ověří režim a programy (část dat, kterou ukládá služba set_schedule)."""
+    """Ověří programy (část dat, kterou ukládá služba set_schedule)."""
     if not isinstance(data, dict):
         raise ScheduleError("program musí být objekt")
-    if data.get("mode") not in MODES:
-        raise ScheduleError(f"režim musí být jeden z {MODES}")
     week = data.get("week")
     if not isinstance(week, dict) or set(week) != set(DAYS):
         raise ScheduleError(f"týden musí obsahovat právě dny {DAYS}")
@@ -181,7 +173,6 @@ def validate_programs(data: Any, min_temp: float, max_temp: float) -> dict[str, 
     if not isinstance(templates, dict) or set(templates) != set(TEMPLATES):
         raise ScheduleError(f"šablony musí obsahovat právě {TEMPLATES}")
     return {
-        "mode": data["mode"],
         "week": {day: validate_day(week[day], min_temp, max_temp, day) for day in DAYS},
         "templates": {tpl: validate_day(templates[tpl], min_temp, max_temp, tpl) for tpl in TEMPLATES},
     }
@@ -236,14 +227,10 @@ def vacation_finished(data: dict[str, Any], moment: datetime) -> bool:
 
 
 def program_for_date(data: dict[str, Any], day: date) -> tuple[str, list[dict[str, Any]]]:
-    """Typ dne a jeho program bez ohledu na dovolenou."""
-    if data["mode"] == MODE_WEEK:
-        return DAY_WEEK, data["week"][DAYS[day.weekday()]]
+    """Typ dne a jeho program bez ohledu na dovolenou. Státní svátek jede podle neděle."""
     if is_cz_holiday(day):
-        return DAY_HOLIDAY, data["templates"][TPL_FREEDAY]
-    if day.weekday() >= 5:
-        return DAY_FREEDAY, data["templates"][TPL_FREEDAY]
-    return DAY_WORKDAY, data["templates"][TPL_WORKDAY]
+        return DAY_HOLIDAY, data["week"]["sun"]
+    return DAY_WEEK, data["week"][DAYS[day.weekday()]]
 
 
 def _temp_in_program(program: list[dict[str, Any]], wall: time) -> float:
@@ -263,7 +250,7 @@ def state_at(data: dict[str, Any], moment: datetime, tz: tzinfo) -> State:
         return State(data["away_temp"], DAY_VACATION_AWAY)
     local = moment.astimezone(tz)
     if kind == VAC_HOME:
-        day_type, program = DAY_VACATION_HOME, data["templates"][TPL_FREEDAY]
+        day_type, program = DAY_VACATION_HOME, data["week"]["sun"]
     else:
         day_type, program = program_for_date(data, local.date())
     return State(_temp_in_program(program, local.time()), day_type)
@@ -285,7 +272,7 @@ def _candidates(data: dict[str, Any], moment: datetime, tz: tzinfo) -> list[date
             days.update(end_day + timedelta(days=i) for i in range(_HORIZON_DAYS + 1))
     for day in days:
         times = {item["time"] for item in program_for_date(data, day)[1]}
-        times.update(item["time"] for item in data["templates"][TPL_FREEDAY])  # dovolená doma
+        times.update(item["time"] for item in data["week"]["sun"])  # dovolená doma
         for value in times:
             found.add(datetime.combine(day, _parse_time(value), tzinfo=tz))
     utc_moment = moment.astimezone(timezone.utc)
@@ -317,8 +304,15 @@ def next_refresh(data: dict[str, Any], moment: datetime, tz: tzinfo) -> datetime
 
 
 def merge_defaults(stored: dict[str, Any] | None) -> dict[str, Any]:
-    """Doplní k uloženým datům chybějící klíče z výchozích dat."""
+    """Doplní k uloženým datům chybějící klíče z výchozích dat.
+
+    Starší verze měly režim šablon (``mode: templates``), kdy se topilo podle šablon.
+    Ten se převede na týden: Po–Pá pracovní den, So–Ne volný den.
+    """
     data = default_data()
     if stored:
         data.update(copy.deepcopy(stored))
+    if data.pop("mode", None) == "templates":
+        for i, day in enumerate(DAYS):
+            data["week"][day] = copy.deepcopy(data["templates"][TPL_WORKDAY if i < 5 else TPL_FREEDAY])
     return data
